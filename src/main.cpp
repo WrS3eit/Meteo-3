@@ -1,3 +1,4 @@
+#include <Arduino.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Preferences.h>
@@ -23,7 +24,6 @@ Adafruit_BMP280 bmp;
 WebServer server(80);
 Preferences prefs;
 
-// Переменные настроек (загружаются из памяти)
 String lat = "63.90";
 String lon = "38.10";
 int gmtOffset = 3;
@@ -44,19 +44,27 @@ unsigned long lastClockUpdate = 0;
 #define ACCENT_ORANGE 0xFD20
 #define ACCENT_CYAN   0x07FF
 
+void drawLayout();
+void drawWeatherIcon(int code);
+void updateClock();
+void updateWeather();
+void updateSensors();
+void handleRoot();
+void handleSave();
+void handleRefresh();
+
 void setup() {
   Serial.begin(115200);
 
-  // Загружаем сохраненные настройки из памяти ESP32
   prefs.begin("weather", false);
   lat = prefs.getString("lat", "63.90");
   lon = prefs.getString("lon", "38.10");
   gmtOffset = prefs.getInt("gmt", 3);
   brightness = prefs.getInt("bright", 255);
 
-  // Настройка ШИМ для регулировки яркости экрана
-  ledcAttach(TFT_BL_PIN, 5000, 8);
-  ledcWrite(TFT_BL_PIN, brightness);
+  ledcSetup(0, 5000, 8);
+  ledcAttachPin(TFT_BL_PIN, 0);
+  ledcWrite(0, brightness);
 
   tft.init();
   tft.setRotation(0);
@@ -69,7 +77,6 @@ void setup() {
     delay(500);
   }
 
-  // Показываем IP-адрес на экране на 4 секунды при старте
   tft.fillScreen(BG_COLOR);
   tft.drawCentreString("Web Interface IP:", 120, 85, 2);
   tft.setTextColor(ACCENT_CYAN, BG_COLOR);
@@ -83,7 +90,6 @@ void setup() {
     bmpFound = true;
   }
 
-  // Настройка маршрутов веб-сервера
   server.on("/", handleRoot);
   server.on("/save", HTTP_POST, handleSave);
   server.on("/refresh", handleRefresh);
@@ -96,7 +102,7 @@ void setup() {
 }
 
 void loop() {
-  server.handleClient(); // Обработка запросов браузера
+  server.handleClient();
   unsigned long now = millis();
 
   if (now - lastClockUpdate >= 1000) {
@@ -113,7 +119,6 @@ void loop() {
   }
 }
 
-// ================= ВЕБ-ИНТЕРФЕЙС =================
 void handleRoot() {
   String html = "<!DOCTYPE html><html lang='ru'><head><meta charset='UTF-8'>";
   html += "<meta name='viewport' content='width=device-width, initial-scale=1.0'>";
@@ -125,7 +130,6 @@ void handleRoot() {
   html += "button.sec{background:#ff9800;}</style></head><body>";
 
   html += "<h2>Метеостанция ESP32-S3</h2>";
-  
   html += "<div class='card'><h3>Текущие показания</h3>";
   html += "<p>Улица (сеть): <b>" + String(outTemp, 1) + " &deg;C</b></p>";
   if (bmpFound) {
@@ -153,14 +157,12 @@ void handleSave() {
   if (server.hasArg("gmt")) gmtOffset = server.arg("gmt").toInt();
   if (server.hasArg("bright")) brightness = server.arg("bright").toInt();
 
-  // Сохраняем в постоянную память
   prefs.putString("lat", lat);
   prefs.putString("lon", lon);
   prefs.putInt("gmt", gmtOffset);
   prefs.putInt("bright", brightness);
 
-  // Применяем изменения сразу
-  ledcWrite(TFT_BL_PIN, brightness);
+  ledcWrite(0, brightness);
   configTime(gmtOffset * 3600, 0, "pool.ntp.org", "ru.pool.ntp.org");
   updateWeather();
 
@@ -175,7 +177,6 @@ void handleRefresh() {
   server.send(303);
 }
 
-// ================= ОТРИСОВКА ЭКРАНА 240x240 =================
 void drawLayout() {
   tft.fillScreen(BG_COLOR);
   tft.fillRoundRect(8, 8, 224, 68, 10, CARD_COLOR);
